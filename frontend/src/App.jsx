@@ -10,20 +10,26 @@ function App() {
   const [topTracks, setTopTracks] = useState([]);
   const [totalMinutes, setTotalMinutes] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState(null);
+  const [syncMessage, setSyncMessage] = useState(null);
+
+  async function fetchAnalytics() {
+    const [artistsRes, tracksRes, timeRes] = await Promise.all([
+      axios.get(`${API_BASE}/analytics/top-artists`),
+      axios.get(`${API_BASE}/analytics/top-tracks`),
+      axios.get(`${API_BASE}/analytics/total-listening-time`),
+    ]);
+
+    setTopArtists(artistsRes.data.slice(0, 10));
+    setTopTracks(tracksRes.data.slice(0, 10));
+    setTotalMinutes(timeRes.data.totalMinutes);
+  }
 
   useEffect(() => {
-    async function fetchData() {
+    async function initialLoad() {
       try {
-        const [artistsRes, tracksRes, timeRes] = await Promise.all([
-          axios.get(`${API_BASE}/analytics/top-artists`),
-          axios.get(`${API_BASE}/analytics/top-tracks`),
-          axios.get(`${API_BASE}/analytics/total-listening-time`),
-        ]);
-
-        setTopArtists(artistsRes.data.slice(0, 10));
-        setTopTracks(tracksRes.data.slice(0, 10));
-        setTotalMinutes(timeRes.data.totalMinutes);
+        await fetchAnalytics();
       } catch (err) {
         setError('Could not load data. Is the backend running and are you logged in?');
         console.error(err);
@@ -32,15 +38,39 @@ function App() {
       }
     }
 
-    fetchData();
+    initialLoad();
   }, []);
 
+  async function handleRefresh() {
+    setSyncing(true);
+    setSyncMessage(null);
+    setError(null);
+
+    try {
+      const syncRes = await axios.get(`${API_BASE}/sync`);
+      setSyncMessage(syncRes.data);
+      await fetchAnalytics();
+    } catch (err) {
+      setError('Sync failed. You may need to log in again.');
+      console.error(err);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   if (loading) return <div className="status">Loading your listening data...</div>;
-  if (error) return <div className="status error">{error}</div>;
 
   return (
     <div className="app">
-      <h1>Listening Analytics Dashboard</h1>
+      <div className="header">
+        <h1>Listening Analytics Dashboard</h1>
+        <button onClick={handleRefresh} disabled={syncing}>
+          {syncing ? 'Syncing...' : 'Refresh from Spotify'}
+        </button>
+      </div>
+
+      {syncMessage && <p className="sync-message">{syncMessage}</p>}
+      {error && <p className="status error">{error}</p>}
 
       <div className="stat-card">
         <span className="stat-number">{totalMinutes.toLocaleString()}</span>
